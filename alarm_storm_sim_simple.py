@@ -136,25 +136,6 @@ if __name__ == "__main__":
         for r in rows:
             f.write(f"{r['protocol']},{r['cores']},{r['N']},{100 * (1 - r['ontime'])},{r['finish']}\n")
 
-    # Table VI: one change at a time
-    grid = np.unique(np.round(np.logspace(2, 6.5, 19))).astype(int)
-    tests = {"base (W=10 s, 1 copy)": {}, "W=5 s": {"W": 5.0}, "W=30 s": {"W": 30.0}, "W=60 s": {"W": 60.0},
-             "2 copies": {"copies": 2}, "3 copies": {"copies": 3},
-             "time per alarm 0.1 ms": {"tcpu": 0.1e-3}, "time per alarm 2 ms": {"tcpu": 2e-3},
-             "link 10 Mb/s": {"R": 10e6}, "link 1000 Mb/s": {"R": 1000e6},
-             "RTT 20 ms": {"rtt": 0.020}, "RTT 200 ms": {"rtt": 0.200},
-             "loss 0.1%": {"loss": 0.001}, "loss 5.0%": {"loss": 0.05}}
-    conditions = {}
-    for name, change in tests.items():
-        p = dict(BASE, **change)
-        conditions[name] = {}
-        for proto in PROTOS:
-            for c in CORES:
-                pts = tipping_points(proto, c, grid, 5, rng, p)
-                conditions[name][f"{proto}-{c}"] = pts[0] if pts else None
-        print(name, conditions[name])
-    json.dump(dict(validation=val, conditions=conditions), open("table6_sensitivity.json", "w"), indent=1)
-
     # Table III: tipping points, rough grid then refine
     rng = np.random.default_rng(11)
     grid = np.unique(np.round(np.logspace(4, 6.5, 26))).astype(int)
@@ -167,6 +148,28 @@ if __name__ == "__main__":
                 for x in tipping[proto, c]:
                     f.write(f"{proto},{c},{x}\n")
                 print(proto, c, "cores:", tipping[proto, c])
+
+    # Table VI: 4 cores, one change at a time, as a ratio to Table III
+    # steps of about 10%, so a narrow range between two crossings is not skipped
+    rng = np.random.default_rng(2026)
+    grid = np.geomspace(3_000, 1_200_000, 61).round().astype(int)
+    tests = {"W=5 s": {"W": 5.0}, "W=30 s": {"W": 30.0}, "W=60 s": {"W": 60.0},
+             "2 copies": {"copies": 2}, "3 copies": {"copies": 3},
+             "time per alarm 0.1 ms": {"tcpu": 0.1e-3}, "time per alarm 2 ms": {"tcpu": 2e-3},
+             "link 10 Mb/s": {"R": 10e6}, "link 1000 Mb/s": {"R": 1000e6},
+             "RTT 20 ms": {"rtt": 0.020}, "RTT 200 ms": {"rtt": 0.200},
+             "loss 0.1%": {"loss": 0.001}, "loss 5.0%": {"loss": 0.05}}
+    conditions = {}
+    for name, change in tests.items():
+        p = dict(BASE, **change)
+        conditions[name] = {}
+        for proto in PROTOS:
+            pts = tipping_points(proto, 4, grid, 5, rng, p)
+            pts = [round(np.mean([refine(proto, 4, x, rng, p) for _ in range(3)])) for x in pts]
+            ratio = round(pts[0] / tipping[proto, 4][0], 2) if pts else None
+            conditions[name][proto] = dict(tipping_points=pts, ratio=ratio)
+        print(name, conditions[name])
+    json.dump(dict(validation=val, conditions=conditions), open("table6_sensitivity.json", "w"), indent=1)
 
     # Fig. 2: delay curves, extra points near each tipping point
     rng = np.random.default_rng(21)
